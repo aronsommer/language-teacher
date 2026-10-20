@@ -454,14 +454,12 @@ async function start() {
     await recording.promise;
     if (!running) return;
     playContext.resume();
-    // A chat that is still shown goes on.
+    // A chat that is still shown goes on once the learner speaks or types; a new one starts
+    // with a greeting.
     const turns = chatTurns();
     if (turns.length) session.sendClientContent({ turns, turnComplete: false });
-    session.sendRealtimeInput({
-      text: turns.length
-        ? `Continue our lesson in ${learnSelect.value} where we left off.`
-        : `Greet me in ${learnSelect.value} and begin the lesson.`,
-    });
+    else
+      session.sendRealtimeInput({ text: `Greet me in ${learnSelect.value} and begin the lesson.` });
     status.textContent = readyStatus();
     typed.disabled = send.disabled = false;
   } catch (error) {
