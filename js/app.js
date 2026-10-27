@@ -109,7 +109,8 @@ const systemDark = matchMedia("(prefers-color-scheme: dark)");
 let running = false;
 // Number of the current session; callbacks of older sessions are ignored.
 let run = 0;
-let ai, session, micStream, micContext, playContext;
+// The mic node is kept here, as Chrome was seen to collect it otherwise.
+let ai, session, micStream, micContext, micNode, playContext;
 let nextPlayTime = 0;
 const sources = new Set();
 const open = { user: null, teacher: null };
@@ -372,6 +373,8 @@ async function start() {
     }
     ai = new GoogleGenAI({ apiKey: keyInput.value.trim() });
     micContext = new AudioContext({ sampleRate: 16000 });
+    // Chrome on Android can suspend it right after it starts, which silences the learner.
+    micContext.onstatechange = ({ target }) => target.state === "suspended" && target.resume();
     // Made on the click, as browsers may only let sound start from one. Held until the
     // microphone records, below.
     playContext = new AudioContext({ sampleRate: 24000 });
@@ -434,9 +437,9 @@ async function start() {
     // Stopped meanwhile, e.g. because Gemini closed the connection: stop() releases what
     // arrived since.
     if (!running) return stop();
-    const mic = new AudioWorkletNode(micContext, "mic", { numberOfOutputs: 0 });
+    micNode = new AudioWorkletNode(micContext, "mic", { numberOfOutputs: 0 });
     const recording = Promise.withResolvers();
-    mic.port.onmessage = ({ data }) => {
+    micNode.port.onmessage = ({ data }) => {
       recording.resolve();
       // While typing, the microphone's audio is dropped.
       if (isTyping()) return;
@@ -447,7 +450,7 @@ async function start() {
         },
       });
     };
-    micContext.createMediaStreamSource(micStream).connect(mic);
+    micContext.createMediaStreamSource(micStream).connect(micNode);
     // Systems reroute their sound output once the microphone records, which can cut what
     // plays, so the output and the lesson only start then, or after 2 s at most.
     setTimeout(recording.resolve, 2000);
@@ -485,7 +488,7 @@ function stop(message = "") {
   micStream?.getTracks().forEach((track) => track.stop());
   micContext?.close();
   playContext?.close();
-  session = micStream = micContext = playContext = null;
+  session = micStream = micContext = micNode = playContext = null;
   sources.clear();
   nextPlayTime = 0;
   dropReveals();
